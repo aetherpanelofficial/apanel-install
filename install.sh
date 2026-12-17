@@ -46,13 +46,13 @@ gradient_line() {
 
 print_ascii_banner() {
     local a1="  #  " a2=" # # " a3="##### " a4="#   #" a5="#   #"
-    local e1="#####" e2="#    " e3="#### " e4="#    " e5="#####"
+    local e1="##### " e2="#     " e3="##### " e4="#     " e5="##### "
     local t1="#####" t2="  #  " t3="  #  " t4="  #  " t5="  #  "
     local h1="#   #" h2="#   #" h3="##### " h4="#   #" h5="#   #"
     local r1="#### " r2="#   #" r3="#### " r4="#  # " r5="#   #"
-    local p1="#### " p2="#   #" p3="#### " p4="#    " p5="#    "
+    local p1="##### " p2="#   # " p3="####  " p4="#     " p5="#     "
     local n1="#   #" n2="##  #" n3="# # #" n4="#  ##" n5="#   #"
-    local l1="#    " l2="#    " l3="#    " l4="#    " l5="#####"
+    local l1="#     " l2="#     " l3="#     " l4="#     " l5="##### "
     local -a banner=(
 "${a1} ${e1} ${t1} ${h1} ${e1} ${r1} ${p1} ${a1} ${n1} ${e1} ${l1}"
 "${a2} ${e2} ${t2} ${h2} ${e2} ${r2} ${p2} ${a2} ${n2} ${e2} ${l2}"
@@ -60,7 +60,7 @@ print_ascii_banner() {
 "${a4} ${e4} ${t4} ${h4} ${e4} ${r4} ${p4} ${a4} ${n4} ${e4} ${l4}"
 "${a5} ${e5} ${t5} ${h5} ${e5} ${r5} ${p5} ${a5} ${n5} ${e5} ${l5}"
 ""
-"             A E T H E R   P A N E L   I N S T A L L E R"
+"                   A E T H E R   P A N E L"
     )
     local line
     for line in "${banner[@]}"; do
@@ -146,30 +146,44 @@ run_installer() {
 }
 
 show_menu() {
+    local inner_width=48
+
+    print_box_line() {
+        local text="$1"
+        local length=${#text}
+        local left=2
+        local right=$((inner_width - left - length - 2))
+
+        (( right < 0 )) && right=0
+        printf "\033[38;2;100;220;255m║\033[0m"
+        printf "%*s" "$left" ""
+        gradient_text "$text"
+        printf "%*s" "$right" ""
+        printf "  \033[38;2;100;220;255m║\033[0m\n"
+    }
+
+    print_box_border() {
+        local left="$1"
+        local fill="$2"
+        local right="$3"
+        local i
+        printf "\033[38;2;80;180;255m%s" "$left"
+        for ((i = 0; i < inner_width; i++)); do
+            printf "%s" "$fill"
+        done
+        printf "%s\033[0m\n" "$right"
+    }
+
     clear 2>/dev/null || true
     print_ascii_banner
     printf "\n"
-    printf "\033[38;2;80;180;255m╔"
-    printf "═%.0s" {1..48}
-    printf "╗\033[0m\n"
-    printf "\033[38;2;100;220;255m║\033[0m  "
-    gradient_text "MAIN MENU"
-    printf "%35s  \033[38;2;100;220;255m║\033[0m\n" ""
-    printf "\033[38;2;100;220;255m╠"
-    printf "═%.0s" {1..48}
-    printf "╣\033[0m\n"
-    printf "\033[38;2;100;220;255m║\033[0m  "
-    gradient_text "1. Install AetherPanel"
-    printf "%22s  \033[38;2;100;220;255m║\033[0m\n" ""
-    printf "\033[38;2;100;220;255m║\033[0m  "
-    gradient_text "2. Install Nodes"
-    printf "%28s  \033[38;2;100;220;255m║\033[0m\n" ""
-    printf "\033[38;2;100;220;255m║\033[0m  "
-    gradient_text "0. Exit"
-    printf "%37s  \033[38;2;100;220;255m║\033[0m\n" ""
-    printf "\033[38;2;80;180;255m╚"
-    printf "═%.0s" {1..48}
-    printf "╝\033[0m\n"
+    print_box_border "╔" "═" "╗"
+    print_box_line "MAIN MENU"
+    print_box_border "╠" "═" "╣"
+    print_box_line "1. Install AetherPanel"
+    print_box_line "2. Install Nodes"
+    print_box_line "0. Exit"
+    print_box_border "╚" "═" "╝"
     printf "\n"
 }
 
