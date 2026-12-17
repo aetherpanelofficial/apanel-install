@@ -140,9 +140,24 @@ run_installer() {
     local script="$TMP_DIR/$name"
 
     download_installer "$name" "$2" || return 1
+
+    case "$name" in
+        panel)
+            sed -i \
+                -e 's#https://github\.com/aetherpanel/panel\.git#https://github.com/aetherpanelofficial/panel.git#g' \
+                -e 's#https://github\.com/aetherpanel/panel#https://github.com/aetherpanelofficial/panel#g' \
+                "$script"
+            ;;
+        daemon)
+            sed -i \
+                -e 's#https://github\.com/aetherpanel/daemon#https://github.com/aetherpanelofficial/daemon#g' \
+                "$script"
+            ;;
+    esac
+
     log_ok "$name installer downloaded."
     printf "\nStarting $name installer...\n\n"
-    bash "$script"
+    GIT_TERMINAL_PROMPT=0 bash "$script"
 }
 
 show_menu() {
