@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+PANEL_INSTALLER_URL="${PANEL_INSTALLER_URL:-https://raw.githubusercontent.com/aetherpanelofficial/panel/main/installer.sh}"
+DAEMON_INSTALLER_URL="${DAEMON_INSTALLER_URL:-https://raw.githubusercontent.com/aetherpanelofficial/daemon/main/installer.sh}"
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+NC='\033[0m'
+
+TMP_DIR=""
+
+cleanup() {
+    [[ -z "$TMP_DIR" || ! -d "$TMP_DIR" ]] || rm -rf -- "$TMP_DIR"
+}
+trap cleanup EXIT
+
+log_ok() { printf "%b[OK]%b %s\n" "$GREEN" "$NC" "$1"; }
+log_error() { printf "%b[ERROR]%b %s\n" "$RED" "$NC" "$1" >&2; }
+
+gradient_text() {
+    local text="$1"
+    local i char
+    local length=${#text}
+    (( length == 0 )) && return
+
+    for ((i = 0; i < length; i++)); do
+        char="${text:i:1}"
+        if (( i < length / 2 )); then
+            printf "\033[38;2;%d;%d;%dm%s" "$((80 + i * 140 / (length > 1 ? length : 2)))" "$((100 + i * 100 / (length > 1 ? length : 2)))" "255" "$char"
+        else
+            printf "\033[38;2;%d;%d;%dm%s" "$((220 - (i - length / 2) * 100 / (length > 1 ? length : 2)))" "$((200 - (i - length / 2) * 80 / (length > 1 ? length : 2)))" "255" "$char"
+        fi
+    done
+    printf "\033[0m"
+}
+
+gradient_line() {
+    local text="$1"
+    gradient_text "$text"
+    printf "\n"
+}
+
+print_ascii_banner() {
+    local -a banner=(
+"      /\\        _____ _____ _____ _   _  _____  _____  "
+"     /  \\      |  ___|_   _|  ___| | | |/ _ \\|  _  \\ "
+"    / /\\ \\     | |_    | | | |__ | |_| | (_) | | | | "
+"   / ____ \\    |  _|   | | |  __||  _  |  _  | | | | "
+"  /_/    \\_\\   |_|     |_| |_____|_| |_|_| |_|_| |_| "
+""
+"          A E T H E R   P A N E L   I N S T A L L E R"
+    )
+    local line
+    for line in "${banner[@]}"; do
+        gradient_text "$line"
+        printf "\n"
+    done
+}
+
+loading_animation() {
+    local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
+    local frame frame_index width=36 i p filled
+    printf "\033[1;36m"
+    gradient_line "Initializing AetherPanel Installer"
+    printf "\033[0m\n"
+
+    for ((i = 0; i <= width; i++)); do
+        frame_index=$((i % 10))
+        frame="${frames:frame_index:1}"
+        filled=$i
+        p=$((i * 100 / width))
+        printf "\r  %b %3d%% " "$frame" "$p"
+        printf "\033[38;2;80;180;255m["
+        for ((filled = 0; filled < i; filled++)); do
+            printf "━"
+        done
+        printf "\033[38;2;55;65;95m"
+        for ((filled = i; filled < width; filled++)); do
+            printf "━"
+        done
+        printf "\033[38;2;80;180;255m]\033[0m"
+        sleep 0.025
+    done
+    printf "\r  ✓ 100%% "
+    printf "\033[38;2;80;180;255m["
+    for ((i = 0; i < width; i++)); do printf "━"; done
+    printf "]\033[38;2;100;255;180m  Ready\033[0m\n\n"
+    sleep 0.25
+}
+
+ensure_curl() {
+    command -v curl >/dev/null 2>&1 && return
+
+    if command -v apt-get >/dev/null 2>&1; then
+        apt-get update -y
+        apt-get install -y curl
+    else
+        log_error "curl is required."
+        exit 1
+    fi
+
+    command -v curl >/dev/null 2>&1 || {
+        log_error "curl installation failed."
+        exit 1
+    }
+}
+
+download_installer() {
+    local name="$1"
+    local url="$2"
+    local destination="$TMP_DIR/$name"
+
+    printf "Downloading %s installer...\n" "$name"
+    if ! curl -fsSL "$url" -o "$destination"; then
+        log_error "Could not download $name installer from $url"
+        return 1
+    fi
+
+    [[ -s "$destination" ]] || {
+        log_error "Downloaded $name installer is empty."
+        return 1
+    }
+    chmod 700 "$destination"
+}
+
+run_installer() {
+    local name="$1"
+    local script="$TMP_DIR/$name"
+
+    download_installer "$name" "$2" || return 1
+    log_ok "$name installer downloaded."
+    printf "\nStarting $name installer...\n\n"
+    bash "$script"
+}
+
+show_menu() {
+    clear 2>/dev/null || true
+    print_ascii_banner
+    printf "\n"
+    printf "\033[38;2;80;180;255m╔════════════════════════════════════════╗\033[0m\n"
+    printf "\033[38;2;100;220;255m║\033[0m  "
+    gradient_text "MAIN MENU"
+    printf "                                  "
+    printf "\033[38;2;100;220;255m║\033[0m\n"
+    printf "\033[38;2;100;220;255m╠════════════════════════════════════════╣\033[0m\n"
+    printf "\033[38;2;100;220;255m║\033[0m  "
+    gradient_text "1"
+    printf "\033[38;2;210;220;255m. Install AetherPanel\033[0m                  "
+    printf "\033[38;2;100;220;255m║\033[0m\n"
+    printf "\033[38;2;100;220;255m║\033[0m  "
+    gradient_text "2"
+    printf "\033[38;2;210;220;255m. Install Nodes\033[0m                       "
+    printf "\033[38;2;100;220;255m║\033[0m\n"
+    printf "\033[38;2;100;220;255m║\033[0m  "
+    gradient_text "0"
+    printf "\033[38;2;210;220;255m. Exit\033[0m                                "
+    printf "\033[38;2;100;220;255m║\033[0m\n"
+    printf "\033[38;2;80;180;255m╚════════════════════════════════════════╝\033[0m\n"
+    printf "\n"
+}
+
+ensure_curl
+TMP_DIR="$(mktemp -d -t apanel-install.XXXXXX)"
+
+clear 2>/dev/null || true
+print_ascii_banner
+loading_animation
+
+while true; do
+    show_menu
+    printf "\033[38;2;100;220;255m➜\033[0m "
+    gradient_text "Select an option"
+    read -r -p ": " choice
+
+    case "$choice" in
+        1)
+            run_installer "panel" "$PANEL_INSTALLER_URL"
+            printf "\nPress Enter to return to the menu..."
+            read -r
+            ;;
+        2)
+            run_installer "daemon" "$DAEMON_INSTALLER_URL"
+            printf "\nPress Enter to return to the menu..."
+            read -r
+            ;;
+        0)
+            printf "Goodbye.\n"
+            exit 0
+            ;;
+        *)
+            log_error "Invalid option."
+            sleep 1
+            ;;
+    esac
+done
