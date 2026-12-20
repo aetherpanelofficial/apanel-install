@@ -4,6 +4,10 @@ set -Eeuo pipefail
 
 PANEL_INSTALLER_URL="${PANEL_INSTALLER_URL:-https://raw.githubusercontent.com/aetherpanelofficial/panel/main/installer.sh}"
 DAEMON_INSTALLER_URL="${DAEMON_INSTALLER_URL:-https://raw.githubusercontent.com/aetherpanelofficial/daemon/main/installer.sh}"
+HOMEPAGE_ARCHIVE_URL="${HOMEPAGE_ARCHIVE_URL:-https://raw.githubusercontent.com/aetherpanelofficial/homepage/main/homepage.zip}"
+HOMEPAGE_INSTALLER_URL="${HOMEPAGE_INSTALLER_URL:-https://raw.githubusercontent.com/aetherpanelofficial/homepage/main/install.sh}"
+PAYMENTER_ARCHIVE_URL="${PAYMENTER_ARCHIVE_URL:-https://raw.githubusercontent.com/aetherpanelofficial/billing/main/paymenter.zip}"
+PAYMENTER_INSTALLER_URL="${PAYMENTER_INSTALLER_URL:-https://raw.githubusercontent.com/aetherpanelofficial/billing/main/install.sh}"
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -117,6 +121,22 @@ ensure_curl() {
     }
 }
 
+ensure_unzip() {
+    command -v unzip >/dev/null 2>&1 && return
+
+    if [[ "$EUID" -ne 0 ]] || ! command -v apt-get >/dev/null 2>&1; then
+        log_error "unzip is required to install Homepage or Paymenter. Install unzip and retry as root."
+        return 1
+    fi
+
+    apt-get update -y
+    apt-get install -y unzip
+    command -v unzip >/dev/null 2>&1 || {
+        log_error "unzip installation failed."
+        return 1
+    }
+}
+
 download_installer() {
     local name="$1"
     local url="$2"
@@ -160,6 +180,136 @@ run_installer() {
     GIT_TERMINAL_PROMPT=0 bash "$script"
 }
 
+run_archive_installer() {
+    local name="$1" archive_url="$2" installer_url="$3" panel_dir="$4" homepage_dir="$5"
+    local archive source_dir installer required
+
+    ensure_unzip || return 1
+    archive="$TMP_DIR/$name.zip"
+    source_dir="$(mktemp -d "$TMP_DIR/$name-source.XXXXXX")"
+    installer="$TMP_DIR/$name-installer.sh"
+
+    printf 'Downloading %s release archive...\n' "$name"
+    if ! curl -fsSL "$archive_url" -o "$archive"; then
+        log_error "Could not download $name archive from $archive_url"
+        return 1
+    fi
+    if ! unzip -tq "$archive"; then
+        log_error "$name release archive is invalid or incomplete."
+        return 1
+    fi
+    while IFS= read -r entry; do
+        case "$entry" in
+            /*|../*|*/../*|*/..|..|[A-Za-z]:*)
+                log_error "$name release archive contains an unsafe path: $entry"
+                return 1
+                ;;
+        esac
+    done < <(unzip -Z1 "$archive")
+    unzip -q "$archive" -d "$source_dir"
+
+    case "$name" in
+        homepage)
+            for required in app.js package.json package-lock.json ecosystem.config.cjs public/site.css views/home.ejs; do
+                [[ -s "$source_dir/$required" ]] || {
+                    log_error "Homepage ZIP is missing required file: $required"
+                    return 1
+                }
+            done
+            ;;
+        paymenter)
+            for required in \
+                configure.php \
+                extensions/Others/AetherPanel/AetherPanel.php \
+                extensions/Servers/AetherPanelServer/AetherPanelServer.php \
+                extensions/Gateways/ManualCryptoUPI/ManualCryptoUPI.php; do
+                [[ -s "$source_dir/$required" ]] || {
+                    log_error "Paymenter ZIP is missing required file: $required"
+                    return 1
+                }
+            done
+            ;;
+        *)
+            log_error "Unsupported archive installer: $name"
+            return 1
+            ;;
+    esac
+
+    printf 'Downloading %s installation script...\n' "$name"
+    if ! curl -fsSL "$installer_url" -o "$installer"; then
+        log_error "Could not download $name installation script from $installer_url"
+        return 1
+    fi
+    [[ -s "$installer" ]] || {
+        log_error "$name installation script is empty."
+        return 1
+    }
+
+    chmod 700 "$installer"
+    log_ok "$name archive and installer are ready."
+    printf "\nStarting %s installation...\n\n" "$name"
+
+    case "$name" in
+        homepage)
+            HOMEPAGE_SOURCE_DIR="$source_dir" \
+            HOMEPAGE_INSTALL_DIR="$homepage_dir" \
+            PANEL_INSTALL_DIR="$panel_dir" \
+            GIT_TERMINAL_PROMPT=0 bash "$installer"
+            ;;
+        paymenter)
+            BILLING_SOURCE_DIR="$source_dir" \
+            HOMEPAGE_INSTALL_DIR="$homepage_dir" \
+            PANEL_INSTALL_DIR="$panel_dir" \
+            GIT_TERMINAL_PROMPT=0 bash "$installer"
+            ;;
+    esac
+}
+
+run_billing_installer() {
+    local panel_dir homepage_dir answer
+
+    if [[ "$EUID" -ne 0 ]]; then
+        log_error "Paymenter installation requires root. Re-run the installer with: sudo bash install.sh"
+        return 1
+    fi
+
+    panel_dir="${PANEL_INSTALL_DIR:-/var/www/panel}"
+    homepage_dir="${HOMEPAGE_INSTALL_DIR:-/var/www/aethercloud-homepage}"
+    if [[ -r /dev/tty && -w /dev/tty ]]; then
+        printf "AetherPanel install path [%s]: " "$panel_dir" >/dev/tty
+        IFS= read -r answer </dev/tty || answer=""
+        panel_dir="${answer:-$panel_dir}"
+
+        printf "Homepage install path (if installed) [%s]: " "$homepage_dir" >/dev/tty
+        IFS= read -r answer </dev/tty || answer=""
+        homepage_dir="${answer:-$homepage_dir}"
+    fi
+
+    run_archive_installer "paymenter" "$PAYMENTER_ARCHIVE_URL" "$PAYMENTER_INSTALLER_URL" "$panel_dir" "$homepage_dir"
+}
+
+run_homepage_installer() {
+    local panel_dir homepage_dir answer
+
+    if [[ "$EUID" -ne 0 ]]; then
+        log_error "Homepage installation requires root. Re-run the installer with: sudo bash install.sh"
+        return 1
+    fi
+    panel_dir="${PANEL_INSTALL_DIR:-/var/www/panel}"
+    homepage_dir="${HOMEPAGE_INSTALL_DIR:-/var/www/aethercloud-homepage}"
+    if [[ -r /dev/tty && -w /dev/tty ]]; then
+        printf "AetherPanel install path [%s]: " "$panel_dir" >/dev/tty
+        IFS= read -r answer </dev/tty || answer=""
+        panel_dir="${answer:-$panel_dir}"
+
+        printf "Homepage install path [%s]: " "$homepage_dir" >/dev/tty
+        IFS= read -r answer </dev/tty || answer=""
+        homepage_dir="${answer:-$homepage_dir}"
+    fi
+
+    run_archive_installer "homepage" "$HOMEPAGE_ARCHIVE_URL" "$HOMEPAGE_INSTALLER_URL" "$panel_dir" "$homepage_dir"
+}
+
 show_menu() {
     local inner_width=48
 
@@ -197,6 +347,8 @@ show_menu() {
     print_box_border "╠" "═" "╣"
     print_box_line "1. Install AetherPanel"
     print_box_line "2. Install Nodes"
+    print_box_line "3. Install Homepage"
+    print_box_line "4. Install Billing (Paymenter)"
     print_box_line "0. Exit"
     print_box_border "╚" "═" "╝"
     printf "\n"
@@ -223,6 +375,24 @@ while true; do
             ;;
         2)
             run_installer "daemon" "$DAEMON_INSTALLER_URL"
+            printf "\nPress Enter to return to the menu..."
+            read -r
+            ;;
+        3)
+            if run_homepage_installer; then
+                log_ok "Homepage installer finished."
+            else
+                log_error "Homepage installation did not complete. Fix the issue above and select option 3 to retry."
+            fi
+            printf "\nPress Enter to return to the menu..."
+            read -r
+            ;;
+        4)
+            if run_billing_installer; then
+                log_ok "Billing installer finished."
+            else
+                log_error "Billing installation did not complete. Fix the issue above and select option 4 to retry."
+            fi
             printf "\nPress Enter to return to the menu..."
             read -r
             ;;
