@@ -148,6 +148,8 @@ download_installer() {
         return 1
     fi
 
+    sed -i 's/\r$//' "$destination"
+
     [[ -s "$destination" ]] || {
         log_error "Downloaded $name installer is empty."
         return 1
@@ -166,11 +168,6 @@ run_installer() {
             sed -i \
                 -e 's#https://github\.com/aetherpanel/panel\.git#https://github.com/aetherpanelofficial/panel.git#g' \
                 -e 's#https://github\.com/aetherpanel/panel#https://github.com/aetherpanelofficial/panel#g' \
-                "$script"
-            ;;
-        daemon)
-            sed -i \
-                -e 's#https://github\.com/aetherpanel/daemon#https://github.com/aetherpanelofficial/daemon#g' \
                 "$script"
             ;;
     esac
@@ -240,6 +237,7 @@ run_archive_installer() {
         log_error "Could not download $name installation script from $installer_url"
         return 1
     fi
+    sed -i 's/\r$//' "$installer"
     [[ -s "$installer" ]] || {
         log_error "$name installation script is empty."
         return 1
